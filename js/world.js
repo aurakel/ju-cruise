@@ -499,9 +499,9 @@ function terrainDetailTex() {
     }
   }, { repeat: true, aniso: 8 });
 }
-export async function buildTerrain(scene, renderer) {
-  const photo = terrainMode === 'photo';
-  const mat = photo ? await makeTerrainMaterial(renderer) : new THREE.MeshLambertMaterial({ vertexColors: true, map: terrainDetailTex() });
+export async function buildTerrain(scene, renderer, prepared) {
+  let photo = terrainMode === 'photo';
+  let mat; if(photo){try{mat=prepared===undefined?await makeTerrainMaterial(renderer):await prepared;if(!mat)throw Error("Material nicht verfügbar");}catch(e){console.warn("Terrain-Fallback:",e);photo=false;terrainInfo.mode="classic-fallback";}} if(!photo)mat=new THREE.MeshLambertMaterial({vertexColors:true,map:terrainDetailTex()});
   if(!photo)terrainInfo.ready=true;
   const SEG = 34, V = SEG + 1, col = new THREE.Color(), meshes = [], idx = [];
   for (let k = 0; k < SEG; k++) for (let i = 0; i < SEG; i++) { const a = k * V + i, b = a + 1, c = a + V, d = c + 1; idx.push(a, c, b, c, d, b); }

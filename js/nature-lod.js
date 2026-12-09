@@ -125,7 +125,7 @@ export class NatureBuilder extends Builder {
         let dirty=false;
         if(this.visibleRange){const hidden=!r.tiles.some(t=>distanceToBounds(x,z,t.bounds)<=this.visibleRange);if(hidden!==r.hidden){r.hidden=hidden;dirty=true;}}
         for(const tile of r.tiles) {
-          let next=selectLevel(distanceToBounds(x,z,tile.bounds),tile.level);
+          const d=distanceToBounds(x,z,tile.bounds);let next=this.mobile?selectLevel(d*1.7,tile.level):selectLevel(d,tile.level);
           if(!tile.meshes[next])next=tile.meshes.findIndex(Boolean);
           if(next<0||next===tile.level)continue;
           if(tile.level>=0){this.selected[tile.level]--;this.selectedTriangles-=this.trianglesAt(tile,tile.level);if(tile.level===0){this.nearTiles.delete(tile);if(tile.detail)this.detailActive--;}}

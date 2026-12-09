@@ -21,12 +21,15 @@ import { NightLighting, NIGHT_CONFIG } from './night-light.js';
 import { AssetLayer } from './asset-layer.js';
 import { WorldDetailLayer } from './world-design.js';
 import { LivingWorld } from './living-world.js';
-import { DetailBudget,streamingEnabled } from './streaming.js';
+import { DetailBudget,streamingEnabled,StaticCull } from './streaming.js';
 const detailBudget=new DetailBudget();
 import {JOBS,jobOf,fitsJob,jobCount,variants,createContract,chooseStop,workStatus,workTick,advanceWork,recordJob} from './jobs.js';
 import {UTILITY,utilityOf,equipmentLabel,bodyProbes,trailerProbes,trailerSpec} from './utility-vehicles.js';
 import {findRoute,nextWaypoint,clampMap,snapRoad} from './navigation.js';
 import {trailerGroundPose} from './vehicle-physics.js';
+import {profile,pixelRatio} from './mobile-policy.js';
+import {MobileAA} from './mobile-aa.js';
+import {makeTerrainMaterial,terrainMode} from './terrain-material.js';
 import {qualityDecision} from './quality-policy.js';
 const bootStarted = performance.now();
 let P1 = null, profileAA = null;
@@ -67,14 +70,16 @@ audio.music = !!S.music; setVolume(S.sound ? S.vol : 0);
 /* ---------- Grafik ---------- */
 const TOUCH = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
 const QS = { hoch: { pr: 1.5, sh: 2048, far: 900, cars: 60, peds: 340, cap: 220, prange: 170, parked: 170 }, mittel: { pr: 1, sh: 1024, far: 640, cars: 46, peds: 260, cap: 130, prange: 140, parked: 100 }, niedrig: { pr: .75, sh: 0, far: 460, cars: 30, peds: 170, cap: 80, prange: 105, parked: 60 } };
-let qName = S.gfx === 'auto' ? (TOUCH ? 'mittel' : 'hoch') : S.gfx, Q = QS[qName], prScale = 1;
+if(profile.mobile&&!benchName){Object.assign(QS.mittel,{pr:1,sh:0,far:470,cars:30,peds:120,cap:60,prange:85,parked:60});Object.assign(QS.niedrig,{pr:.85,far:370,cars:20,peds:70,cap:35,prange:65,parked:35});}
+const automaticQuality=profile.mobile||(profile.disabled&&TOUCH)?'mittel':'hoch';
+let qName = S.gfx === 'auto' ? automaticQuality : S.gfx, Q = QS[qName], prScale = 1;
 const canvas = $('#c');
-const R = new THREE.WebGLRenderer({ canvas, antialias: S.gfx === 'hoch' || (S.gfx === 'auto' && !TOUCH), powerPreference: 'high-performance' });
+const R = new THREE.WebGLRenderer({ canvas, antialias: profile.mobile || S.gfx === 'hoch' || (S.gfx === 'auto' && !TOUCH), powerPreference: 'high-performance' });
 R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.12;
 const scene = new THREE.Scene();
 const HOR = new THREE.Color('#cde6f7');
 scene.background = HOR.clone(); scene.fog = new THREE.Fog(HOR, 200, 600);
-const cam = new THREE.PerspectiveCamera(62, 1, .4, 1000);
+const cam = new THREE.PerspectiveCamera(62, 1, profile.mobile?.8:.4, 1000);
 const SUN = new THREE.Vector3(.38, .78, -.5).normalize();
 // Himmel
 const skyMat = new THREE.ShaderMaterial({
@@ -92,7 +97,7 @@ let cloudMat = null; const clouds = new THREE.Group(); scene.add(clouds);
   for (let i = 0; i < 16; i++) { const s = new THREE.Sprite(cm), a = r() * Math.PI * 2; s.userData = { a, d: .72 + r() * .2, y: .16 + r() * .14 }; s.scale.set(160 + r() * 120, 60 + r() * 40, 1); clouds.add(s); }
 }
 if(atmosphereFlags.clouds) clouds.visible=false;
-const atmosphere=new Atmosphere(scene), post=new AtmospherePost(R);
+const atmosphere=new Atmosphere(scene), post=profile.mobile?null:new AtmospherePost(R), mobileAA=new MobileAA(R,profile.aa);
 const hemi = new THREE.HemisphereLight(0xe4f2ff, 0x6b8a45, 1.35); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.4); scene.add(sun, sun.target);
 sun.shadow.camera.left = sun.shadow.camera.bottom = -70; sun.shadow.camera.right = sun.shadow.camera.top = 70; sun.shadow.camera.near = 20; sun.shadow.camera.far = 420; sun.shadow.bias = -.0006; sun.shadow.normalBias = .03;
@@ -101,30 +106,31 @@ try { pmrem = new THREE.PMREMGenerator(R); const es = new THREE.Scene(); const s
 if(atmosphereFlags.env&&pmrem){try{const newDay=makeSkyProbe(pmrem),newNight=makeSkyProbe(pmrem,true);envDay?.dispose();envNight?.dispose();envDay=newDay;envNight=newNight;scene.environment=envDay;}catch(e){console.warn('P7 HDR probe fallback',e);}}
 function applyQuality() {
   Q = QS[qName];
-  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr) * prScale * (benchName ? benchOptions.scale : 1));
+  R.setPixelRatio(pixelRatio(innerWidth,innerHeight,window.devicePixelRatio,Q.pr,prScale,profile.mobile) * (benchName ? benchOptions.scale : 1));
   R.shadowMap.enabled = Q.sh > 0 && (!benchName || benchOptions.shadows); sun.castShadow = R.shadowMap.enabled;
   if (Q.sh && sun.shadow.mapSize.x !== Q.sh) { sun.shadow.mapSize.set(Q.sh, Q.sh); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
   if(atmosphereFlags.sun){const radius=qName==='hoch'?64:48;Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius});sun.shadow.camera.updateProjectionMatrix();sun.shadow.normalBias=.025;sun.shadow.radius=2;}
   scene.fog.near = Q.far * .3; scene.fog.far = Q.far * .97; cam.far = Q.far + 40; cam.updateProjectionMatrix();
   for (const c of clouds.children) { const u = c.userData; c.position.set(Math.cos(u.a) * Q.far * u.d, Q.far * u.y, Math.sin(u.a) * Q.far * u.d); }
-  if (pcar) pcar.shadow.visible = !Q.sh || atmosphereFlags.ao;
+  if (pcar) pcar.shadow.visible = !Q.sh || (!profile.mobile&&atmosphereFlags.ao);
   R.getContext() && resize();
 }
 
 /* ---------- Welt bauen ---------- */
-let fx, water, worldReady = false, FAC = {}, natureLOD, groundLayer, urbanLayer, assetLayer, worldDetailLayer, livingWorld, terrainStream;
+let fx, water, worldReady = false, FAC = {}, natureLOD, groundLayer, urbanLayer, assetLayer, worldDetailLayer, livingWorld, terrainStream, staticCull;
 const W = { surfaceAt, groundAt, collide, onPlatform, WATER };
 const rampMats = {}, rampMat = c => rampMats[c] || (rampMats[c] = new THREE.MeshLambertMaterial({ color: c }));
 async function buildWorld() {
   let stage = performance.now();
+  const terrainTask=terrainMode==='photo'&&!profile.disabled?makeTerrainMaterial(R).catch(e=>{console.warn('Terrain:',e);return null;}):undefined;
   setLoad(.06, 'Stadtmaterialien werden geladen …'); await nextFrame(); await loadUrban(R); P1?.startup('urban_textures',stage);
   setLoad(.08, 'Die Stadt wird gebaut …'); await nextFrame();
   stage = performance.now(); water = buildWater(scene); P1?.startup('water', stage); stage = performance.now();
   const B = natureLOD = new NatureBuilder(200);
-  GFX.hi = qName !== 'niedrig'; GFX.lvl = qName === 'hoch' ? 2 : qName === 'mittel' ? 1 : 0;
-  buildPlaces(B, { scene, waterMat: water.mats[0], rampMat }); P1?.startup('places', stage);
+  GFX.hi = qName !== 'niedrig'; GFX.lvl = profile.mobile&&qName!=='hoch'?0:qName === 'hoch' ? 2 : qName === 'mittel' ? 1 : 0; B.mobile=profile.mobile&&qName!=='hoch'; if(B.mobile)B.detailEnabled=false;
+  await buildPlaces(B, { scene, waterMat: water.mats[0], rampMat },!profile.disabled); P1?.startup('places', stage);
   setLoad(.35, 'Bäume werden gepflanzt …'); await nextFrame();
-  stage = performance.now(); setLoad(.35,'Bodenmaterialien werden geladen …'); terrainStream=await buildTerrain(scene, R);terrainStream?.update(394,162,0,0,cam.far,true); P1?.startup('terrain', stage); if(water.sea){const m=enhanceWater(water.mats[0],terrainAt,WATER,water.sea,WORLD_HALF);if(m)water.mats.push(m);}
+  stage = performance.now(); setLoad(.35,'Bodenmaterialien werden geladen …'); terrainStream=await buildTerrain(scene, R, terrainTask);terrainStream?.update(394,162,0,0,cam.far,true); P1?.startup('terrain', stage); if(water.sea){const m=enhanceWater(water.mats[0],terrainAt,WATER,water.sea,WORLD_HALF);if(m)water.mats.push(m);}
   setLoad(.55, 'Strassen werden geteert …'); await nextFrame();
   stage = performance.now(); buildRoads(scene, B); P1?.startup('roads', stage); stage = performance.now();
   buildLights(B); const signs = buildStops(B); buildFurniture(B); buildParked(B, Q.parked, PCOL);
@@ -148,15 +154,15 @@ async function buildWorld() {
   if(atmosphereFlags.wind)mats.natureWind=patchTreeWind(mats.solid.clone());
   P1?.startup('furniture_materials', stage);
   setLoad(.72, 'Alles wird zusammengeschraubt …'); await nextFrame();
-  stage = performance.now(); B.build(scene, mats, ['solid', 'paint', 'fa', 'fs', 'fb','faBrick','fbBrick','urbanWall','urbanBrick','urbanRoof','urbanConcrete']); B.update(cam.position.x,cam.position.z,true); P1?.startup('static_batch', stage); stage = performance.now();
-  urbanLayer=new UrbanDetails(scene,FOOT);P1?.startup('urban_plan',stage);stage=performance.now();
-  assetLayer=await AssetLayer.create(scene,FOOT);P1?.startup('asset_plan',stage);stage=performance.now();
-  worldDetailLayer=new WorldDetailLayer(scene,PLACES);P1?.startup('world_detail_plan',stage);stage=performance.now();
+  stage = performance.now(); const staticMeshes=B.build(scene, mats, ['solid', 'paint', 'fa', 'fs', 'fb','faBrick','fbBrick','urbanWall','urbanBrick','urbanRoof','urbanConcrete']); if(profile.mobile){B.visibleRange=cam.far+100;staticCull=new StaticCull(scene,staticMeshes);} B.update(cam.position.x,cam.position.z,true); P1?.startup('static_batch', stage); stage = performance.now();
+  if(!profile.mobile)urbanLayer=new UrbanDetails(scene,FOOT);P1?.startup('urban_plan',stage);stage=performance.now();
+  if(!profile.mobile)assetLayer=await AssetLayer.create(scene,FOOT);P1?.startup('asset_plan',stage);stage=performance.now();
+  if(!profile.mobile)worldDetailLayer=new WorldDetailLayer(scene,PLACES);P1?.startup('world_detail_plan',stage);stage=performance.now();
   livingWorld=new LivingWorld(scene,LIVING_ANCHORS);P1?.startup('living_world',stage);stage=performance.now();
-  groundLayer = new GroundDetailLayer(scene, mats); groundLayer.update(cam.position.x, cam.position.z, true); P1?.startup('ground_detail_build', stage); stage = performance.now();
+  groundLayer = new GroundDetailLayer(scene, mats); if(!profile.mobile)groundLayer.update(cam.position.x, cam.position.z, true); P1?.startup('ground_detail_build', stage); stage = performance.now();
   buildLightLamps(scene); buildSigns(scene, signs);
   fx = new FX(scene);
-  buildStars(); buildMarkers(); P1?.startup('lights_fx_stars', stage); stage = performance.now(); buildTraffic(); buildGlows(); P1?.startup('traffic_build', stage); stage = performance.now(); buildPeople(scene, Q.peds, Q.sh > 0); P1?.startup('people_build', stage); stage = performance.now(); buildMapBase(); P1?.startup('map_build', stage);
+  buildStars(); buildMarkers(); P1?.startup('lights_fx_stars', stage); stage = performance.now(); buildTraffic(); buildGlows(); P1?.startup('traffic_build', stage); stage = performance.now(); buildPeople(scene, Q.peds, Q.sh > 0); P1?.startup('people_build', stage); stage = performance.now(); await buildMapBase(); P1?.startup('map_build', stage);
   setLoad(.9, 'Gleich geht es los …'); await nextFrame();
   worldReady = true;
 }
@@ -211,7 +217,7 @@ const engKind = id => id === 'elektro' ? 'elektro' : id === 'muscle' ? 'muscle' 
 function rebuildPlayer() {
   if (pcar) { scene.remove(pcar.root, pcar.shadow); disposeCar(pcar); }
   const L = look(S.car); pcar = makeCar(S.car, L, { lod: 'full', plate: plate() });
-  scene.add(pcar.root, pcar.shadow); pcar.shadow.visible = !Q.sh || atmosphereFlags.ao;
+  scene.add(pcar.root, pcar.shadow); pcar.shadow.visible = !Q.sh || (!profile.mobile&&atmosphereFlags.ao);
   updateEquipmentButton();
   st = statsOf({ car: S.car, engine: S.engine, tire: S.tire, spoiler: L.spoiler, nitro: find(NITROS, S.nitro).id });
   if (pcar.extras.flames) pcar.extras.flames.m.color.set(st.blue ? 0x58a6ff : 0xffa31a);
@@ -958,19 +964,20 @@ function finishRace(place) {
 }
 
 /* ---------- Karte ---------- */
-const MAPW = expanded?2560:1280, MEXT = expanded?2500:1250, mapBase = document.createElement('canvas'); mapBase.width = mapBase.height = MAPW;
+const MAPW = expanded?2560:1280, MEXT = expanded?2500:1250, mapBase = document.createElement('canvas'); mapBase.width = mapBase.height = profile.mobile?MAPW/2:MAPW;
 const mu = x => (MEXT - x) / (2 * MEXT) * MAPW, mv = z => (MEXT - z) / (2 * MEXT) * MAPW;
-function buildMapBase() {
-  const lo = document.createElement('canvas'), N = expanded?560:280; lo.width = lo.height = N; const lx = lo.getContext('2d'), img = lx.createImageData(N, N);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+async function buildMapBase() {
+  const lo = document.createElement('canvas'), N = profile.mobile?(expanded?280:140):expanded?560:280; lo.width = lo.height = N; const lx = lo.getContext('2d'), img = lx.createImageData(N, N);
+  for (let j = 0; j < N; j++) {if(!profile.disabled&&j%32===0)await nextFrame(); for (let i = 0; i < N; i++) {
     const x = MEXT - (i + .5) / N * 2 * MEXT, z = MEXT - (j + .5) / N * 2 * MEXT, h = Hb(x, z), k = (j * N + i) * 4;
     let c = [118, 196, 82]; const s = shoreDist(x, z);
     if (h < WATER) c = [64, 156, 222]; else if (s < 45) c = [236, 214, 152]; else if (h > 70) c = [240, 244, 248]; else if (h > 38) c = [160, 160, 150]; else { const f = 1 - h / 120; c = [118 * f, 196 * f + 8, 82 * f]; }
     if(h>=WATER&&s>=45&&h<79){const f=forestCover.at(x,z)*.85;if(f>0)c=c.map((v,k)=>lerp(v,[51,111,49][k],f));}
     img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
   }
+  }
   lx.putImageData(img, 0, 0);
-  const x = mapBase.getContext('2d'); x.imageSmoothingEnabled = true; x.drawImage(lo, 0, 0, MAPW, MAPW);
+  const x = mapBase.getContext('2d'); x.imageSmoothingEnabled = true; x.setTransform(mapBase.width/MAPW,0,0,mapBase.height/MAPW,0,0); x.drawImage(lo, 0, 0, MAPW, MAPW);
   const sc = MAPW / (2 * MEXT);
   x.lineCap = x.lineJoin = 'round';
   for (const pass of [0, 1]) for (const r of ROADS) {
@@ -987,7 +994,7 @@ function buildMapBase() {
 function drawMini(tg) {
   const c = $('#mini'), x = c.getContext('2d'), Wd = c.width, sc = MAPW / (2 * MEXT), zoom = 1.6;
   x.save(); x.fillStyle = '#409cde'; x.fillRect(0, 0, Wd, Wd); x.translate(Wd / 2, Wd / 2); x.rotate(drv.h); x.scale(zoom, zoom);
-  x.drawImage(mapBase, -mu(drv.x), -mv(drv.z));
+  x.drawImage(mapBase, -mu(drv.x), -mv(drv.z),MAPW,MAPW);
   const P = (wx, wz) => [mu(wx) - mu(drv.x), mv(wz) - mv(drv.z)];
   drawRoute(x,navRoute(tg),P,3/zoom);
   for (const k in PLACES) { const p = PLACES[k], [a, b] = P(p.x, p.z); if (Math.abs(a) > 90 || Math.abs(b) > 90) continue; x.fillStyle = p.col; x.strokeStyle = '#fff'; x.lineWidth = 1.5; x.beginPath(); x.arc(a, b, 4, 0, 7); x.fill(); x.stroke(); }
@@ -1013,7 +1020,7 @@ function toggleMap(force) {
 }
 function renderMap(){if(!mapOpen)return;
   const c = $('#mapC'), s = Math.max(180,Math.min(innerWidth - 40, innerHeight - 230, 760)); c.style.width = c.style.height = s + 'px'; c.width = c.height = Math.round(s * Math.min(2, devicePixelRatio || 1));
-  const x = c.getContext('2d'), k = c.width / MAPW * mapZoom; x.setTransform(k, 0, 0, k, c.width/2-mapX*k, c.height/2-mapY*k); x.drawImage(mapBase, 0, 0);
+  const x = c.getContext('2d'), k = c.width / MAPW * mapZoom; x.setTransform(k, 0, 0, k, c.width/2-mapX*k, c.height/2-mapY*k); x.drawImage(mapBase, 0, 0,MAPW,MAPW);
   const tg = target(),route=navRoute(tg);drawRoute(x,route,(a,b)=>[mu(a),mv(b)],7/mapZoom);$('#mapDistance').textContent=route?'Route: '+(route.distance/1000).toFixed(1)+' km':'';
   for (const id in PLACES) { const p = PLACES[id], a = mu(p.x), b = mv(p.z), tgt = tg === p || navTo === p; x.fillStyle = p.col; x.strokeStyle = tgt ? '#ffd43b' : '#fff'; x.lineWidth = tgt ? 6 : 3; x.beginPath(); x.arc(a, b, tgt ? 13 : 9, 0, 7); x.fill(); x.stroke(); if (mapZoom<2&&Math.abs(p.x) < 440 && Math.abs(p.z) < 440 && id !== 'werkstatt' && id !== 'bahnhof' && !tgt) continue; x.font = `600 ${22/Math.sqrt(mapZoom)}px sans-serif`; x.textAlign = 'center'; x.lineWidth = 5; x.strokeStyle = 'rgba(255,255,255,.9)'; x.strokeText(p.name, a, b - 16); x.fillStyle = '#1d2340'; x.fillText(p.name, a, b - 16); }
   if(tg&&!Object.values(PLACES).includes(tg)){x.fillStyle='#ffd43b';x.strokeStyle='#fff';x.lineWidth=3/mapZoom;x.beginPath();x.arc(mu(tg.x),mv(tg.z),10/mapZoom,0,7);x.fill();x.stroke();}
@@ -1148,7 +1155,7 @@ $('#shBody').addEventListener('click', e => {
   if(e.target.id==='jobsGarage'){closeJobBoard();openGarage();showJobs();return;}
   if(e.target.id==='jobsRace'){closeJobBoard();const go=()=>{openGarage();showRaces();};if(MS)dlg({who:'kalle',text:'Möchtest du den aktuellen Auftrag verlassen und ein Rennen wählen?',btns:[['Rennen','go',go],['Zurück','ghost',showJobs]]});else go();return;}
   const t = e.target.closest('[data-t]'); if (t) { const tr = TRACKS.find(x => x.id === t.dataset.t); $('#sheet').hidden = true; leaveGarage(); startRace(tr, null); return; }
-  const g = e.target.closest('[data-gfx]'); if (g) { const old = S.gfx; S.gfx = g.dataset.gfx; save(); qName = S.gfx === 'auto' ? (TOUCH ? 'mittel' : 'hoch') : S.gfx; prScale = 1; applyQuality(); showParents(); if ((old === 'hoch') !== (S.gfx === 'hoch')) toast('Kantenglättung ändert sich beim nächsten Start'); return; }
+  const g = e.target.closest('[data-gfx]'); if (g) { const old = S.gfx; S.gfx = g.dataset.gfx; save(); qName = S.gfx === 'auto' ? automaticQuality : S.gfx; prScale = 1; applyQuality(); showParents(); if(!profile.mobile&&(old === 'hoch') !== (S.gfx === 'hoch')) toast('Kantenglättung ändert sich beim nächsten Start'); else if(profile.mobile)toast('Geometrieprofil wird beim nächsten Start aktualisiert.'); return; }
   const p = e.target.closest('[data-pause]'); if (p) { S.pause = +p.dataset.pause; playT = 0; save(); showParents(); return; }
   if (e.target.id === 'pMusic') { S.music = S.music ? 0 : 1; save(); ensureAudio(); setMusic(!!S.music); showParents(); return; }
   if (e.target.id === 'pReset') { const a = 3 + Math.floor(Math.random() * 7), b = 3 + Math.floor(Math.random() * 7); $('#pResetBox').innerHTML = `<label>Für Eltern: Wie viel ist ${a} × ${b}? <input id="pAns" inputmode="numeric" autocomplete="off"></label><button class="btn ghost" id="pResetOk" data-ans="${a * b}">Alles löschen</button>`; return; }
@@ -1158,7 +1165,7 @@ $('#shBody').addEventListener('input', e => { if (e.target.id === 'pVol') { S.vo
 function showParents() {
   const g = [['auto', 'Automatisch'], ['hoch', 'Hoch'], ['mittel', 'Mittel'], ['niedrig', 'Niedrig']], p = [[0, 'Aus'], [20, '20 Min.'], [30, '30 Min.'], [45, '45 Min.']];
   sheet('Eltern-Ecke', `<p class="lead">Turbo-Werkstatt ist kostenlos, ohne Werbung und ohne Käufe. Der Spielstand bleibt nur auf diesem Gerät.</p>
-  <div class="opt"><b>Grafik</b><div class="seg">${g.map(([v, l]) => `<button class="${S.gfx === v ? 'on' : ''}" data-gfx="${v}">${l}</button>`).join('')}</div><small>Ruckelt es? Dann wähle „Niedrig“. Gerade aktiv: ${({ hoch: 'Hoch', mittel: 'Mittel', niedrig: 'Niedrig' })[qName]}.</small></div>
+  <div class="opt"><b>Grafik</b><div class="seg">${g.map(([v, l]) => `<button class="${S.gfx === v ? 'on' : ''}" data-gfx="${v}">${l}</button>`).join('')}</div><small>Ruckelt es? Dann wähle „Niedrig“. Gerade aktiv: ${({ hoch: 'Hoch', mittel: 'Mittel', niedrig: 'Niedrig' })[qName]} · ${profile.mobile?'Tablet':'Desktop'} · ${profile.size} px Texturen.</small></div>
   <div class="opt"><b>Lautstärke</b><input type="range" id="pVol" min="0" max="100" value="${Math.round(S.vol * 100)}"></div>
   <div class="opt"><b>Musik</b><button class="btn ${S.music ? 'go' : 'ghost'}" id="pMusic">${S.music ? 'Musik an' : 'Musik aus'}</button></div>
   <div class="opt"><b>Pausen-Erinnerung</b><div class="seg">${p.map(([v, l]) => `<button class="${S.pause === v ? 'on' : ''}" data-pause="${v}">${l}</button>`).join('')}</div><small>Meister Otto erinnert nach dieser Zeit freundlich an eine Pause.</small></div>
@@ -1170,7 +1177,7 @@ $('#hFines').addEventListener('click', () => { SFX.click(); finesInfo(); });
 
 /* ---------- Grösse, Leistung ---------- */
 function resize() {
-  const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  const w = innerWidth, h = innerHeight; if(profile.mobile)R.setPixelRatio(pixelRatio(w,h,window.devicePixelRatio,Q.pr,prScale,true)); R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   if (gCam) { gCam.aspect = w / h; if (w > h) { const pw = Math.min(440, w * .44) + 12; gCam.setViewOffset(w, h, pw / 2, 0, w, h); } else gCam.setViewOffset(w, h, 0, h * .27, w, h); gCam.updateProjectionMatrix(); }
 }
 addEventListener('resize',()=>{resize();if(mapOpen)renderMap();});
@@ -1179,7 +1186,7 @@ let fAcc = 0, fN = 0, playT = 0;const autoQuality={slow:0,fast:0};
 function perf(rawDt) {
   if (mode === 'garage' || paused || benchName || S.gfx!=='auto' || document.hidden || rawDt>1) { fAcc = fN = 0;autoQuality.slow=autoQuality.fast=0;return; }
   fAcc += rawDt; fN++;
-  if (fAcc > 4) { const fps=fN/fAcc;fAcc=fN=0;const q=qualityDecision(qName,prScale,fps,autoQuality);if(q){qName=q.quality;prScale=q.scale;applyQuality();console.info('Grafik angepasst:',qName,prScale);} }
+  if (fAcc > 4) { const fps=fN/fAcc;fAcc=fN=0;const q=qualityDecision(qName,prScale,fps,autoQuality,profile.mobile);if(q){qName=q.quality;prScale=q.scale;applyQuality();console.info('Grafik angepasst:',qName,prScale);} }
 }
 
 /* ---------- P1: isolierte, zeitbasierte Teststrecken ---------- */
@@ -1229,7 +1236,7 @@ function benchmarkPoseNow(now,dt) {
   benchPose(p,dt); return true;
 }
 function profileMetadata() {
-  return {mode,quality:qName,qualitySetting:S.gfx,worldQuality:GFX.lvl,shadows:R.shadowMap.enabled,shadowSize:sun.shadow.mapSize.x,pixelRatio:R.getPixelRatio(),width:R.domElement.width,height:R.domElement.height,viewport:[innerWidth,innerHeight],devicePixelRatio:window.devicePixelRatio,three:THREE.REVISION,ua:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,deviceMemory:navigator.deviceMemory??null,traffic:TRAFFIC.length,pedestrianTarget:Q.peds,animations:ANIM.length,roads:ROADS.length,car:S.car,time:S.tod,antialias:profileAA,forest:forestStats,natureLOD:natureLOD?.stats()??null,groundDetail:groundLayer?.stats()??null,urban:{...urbanInfo},urbanDetail:urbanLayer?.stats()??null,assetDetail:assetLayer?.stats()??null,worldDetail:worldDetailLayer?.stats()??null,terrainStream:terrainStream?.stats()??null,livingWorld:livingWorld?.stats()??null,terrain:{...terrainInfo}};
+  return {mode,mobile:profile,quality:qName,qualitySetting:S.gfx,worldQuality:GFX.lvl,shadows:R.shadowMap.enabled,shadowSize:sun.shadow.mapSize.x,pixelRatio:R.getPixelRatio(),width:R.domElement.width,height:R.domElement.height,viewport:[innerWidth,innerHeight],devicePixelRatio:window.devicePixelRatio,three:THREE.REVISION,ua:navigator.userAgent,hardwareConcurrency:navigator.hardwareConcurrency,deviceMemory:navigator.deviceMemory??null,traffic:TRAFFIC.length,pedestrianTarget:Q.peds,animations:ANIM.length,roads:ROADS.length,car:S.car,time:S.tod,antialias:profileAA,forest:forestStats,natureLOD:natureLOD?.stats()??null,groundDetail:groundLayer?.stats()??null,urban:{...urbanInfo},urbanDetail:urbanLayer?.stats()??null,assetDetail:assetLayer?.stats()??null,worldDetail:worldDetailLayer?.stats()??null,terrainStream:terrainStream?.stats()??null,livingWorld:livingWorld?.stats()??null,terrain:{...terrainInfo}};
 }
 
 /* ---------- Hauptschleife ---------- */
@@ -1268,19 +1275,20 @@ function frame(now) {
   if(p14Enabled){const d=drv.dynamics,info=(Math.abs(drv.speed)<.15?'N':drv.speed<0?'R':st.profile.gears===1?'D':String(d.gear))+(d.cargo>0?' · Beladen':'')+(d.traction<.85?' · Weniger Grip':'');if(info!==lastDriveInfo){lastDriveInfo=info;$('#driveInfo').textContent=info;}}
   const nit = st.nitro ? Math.round(drv.nitroFuel * 20) : -1; if (nit !== lastNit) { lastNit = nit; $('#nitroBar').hidden = nit < 0; $('#tNitro').hidden = nit < 0; $('#nitroBar i').style.width = (nit * 5) + '%'; }
   P1?.mark('hud');
-  if (++frameN % 2 === 0) { drawMini(tg || (race ? null : null)); P1?.mark('minimap'); }
+  if (++frameN % (profile.mobile?4:2) === 0) { drawMini(tg || (race ? null : null)); P1?.mark('minimap'); }
   updCam(dt); updateAtmosphere(dt); updSun(); updCarGlow(dt); P1?.mark('camera_lighting');
   detailBudget.begin([natureLOD,groundLayer,urbanLayer,assetLayer,worldDetailLayer]);
   terrainStream?.update(cam.position.x,cam.position.z,drv.h,drv.speed,cam.far);
-  if(expanded&&streamingEnabled())natureLOD.visibleRange=cam.far+160;
+  if(expanded&&streamingEnabled())natureLOD.visibleRange=cam.far+(profile.mobile?100:160);
+  staticCull?.update(cam.position.x,cam.position.z,cam.far+80);
   natureLOD.update(cam.position.x,cam.position.z); P1?.mark('nature_lod');
   groundLayer?.update(cam.position.x,cam.position.z); P1?.mark('ground_detail');
   urbanLayer?.update(cam.position.x,cam.position.z);P1?.mark('urban_detail');
-  assetLayer?.update(cam.position.x,cam.position.z,drv.h,drv.speed,qName);P1?.mark('asset_detail');
-  worldDetailLayer?.update(cam.position.x,cam.position.z,drv.h,drv.speed,qName);P1?.mark('world_detail');
+  assetLayer?.update(cam.position.x,cam.position.z,drv.h,drv.speed,profile.mobile&&qName!=='hoch'?'niedrig':qName);P1?.mark('asset_detail');
+  worldDetailLayer?.update(cam.position.x,cam.position.z,drv.h,drv.speed,profile.mobile&&qName!=='hoch'?'niedrig':qName);P1?.mark('world_detail');
   livingWorld?.update(T0,cam.position.x,cam.position.z,qName,Math.max(0,nkShown),atmosphere.state.rain);P1?.mark('living_world');
   if(P1) P1.values({natureSelectedTriangles:natureLOD.selectedTriangles,natureActiveBatches:natureLOD.activeBatches,natureDetailActive:natureLOD.detailActive,natureDetailCachedTriangles:natureLOD.detailTriangles,groundTriangles:groundLayer?.triangles??0,groundActiveCells:groundLayer?.active.size??0,urbanInstances:urbanLayer?.instances??0,urbanActiveCells:urbanLayer?.active.size??0,worldDetailInstances:worldDetailLayer?.instances??0,worldDetailActiveCells:worldDetailLayer?.active.size??0});
-  const renderWorld=()=>post.render(scene,cam,qName,Math.max(0,nkShown));
+  const renderWorld=()=>profile.mobile?mobileAA.render(scene,cam):post.render(scene,cam,qName,Math.max(0,nkShown));
   if(P1) { P1.render(scene,cam,renderWorld); P1.mark('render'); P1.end(); } else renderWorld();
 }
 const ra_wrongArrow = () => race && (race.wrong > .8 || (roadNear(drv.x, drv.z)?.e > 25));
@@ -1295,13 +1303,19 @@ async function boot() {
     started=performance.now(); buildGarage(); rebuildPlayer(); P1?.startup('garage_player_build', started);
     const w = PLACES.werkstatt.spawn; placePlayer(w.x, w.z, w.h);
     setLoad(.96, 'Fertig!'); await nextFrame();
-    started=performance.now(); try { R.compile(scene, cam); } catch (e) { } P1?.startup('shader_compile_submission', started);
+    started=performance.now(); try { if(!profile.mobile)R.compile(scene, cam); } catch (e) { } P1?.startup('shader_compile_submission', started);
     resize(); openGarage(); if(benchName) prepareBenchmark(); P1?.startup('boot_total', bootStarted); $('#load').hidden = true;
     requestAnimationFrame(t => { last = t; frame(t); });
+    if(profile.mobile){
+      // Optional scenery has no collision or mission state; start only after the first garage frame.
+      const later=fn=>{if(typeof requestIdleCallback==='function')requestIdleCallback(fn,{timeout:1500});else setTimeout(fn,150);};
+      requestAnimationFrame(()=>later(async()=>{try{assetLayer=await AssetLayer.create(scene,FOOT);}catch(e){console.warn('Optionale Props:',e);}later(()=>{try{worldDetailLayer=new WorldDetailLayer(scene,PLACES);}catch(e){console.warn('Optionale Landschaft:',e);}});}));
+    }
+    if(!profile.disabled&&!benchName&&location.protocol==='https:'&&navigator.serviceWorker)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(e=>console.warn('Asset-Cache:',e));
     if (benchName) { /* Benchmark bleibt isoliert; keine Einführungsmeldung. */ }
     else if (S.migrated) { delete S.migrated; save(); setTimeout(() => toast('Deine Sterne und Teile sind mitgekommen!'), 1500); }
     else if (S.mission === 0 && S.stars === 0) setTimeout(() => toast('Tipp: Drück auf Losfahren!'), 1500);
-    window.__tw = { S, drv, atmosphere, post, PLACES, get assets(){return assetLayer?.stats();}, get worldDetail(){return worldDetailLayer?.stats();}, get terrainStream(){return terrainStream?.stats();}, get livingWorld(){return livingWorld?.stats();}, get terrain(){return {...terrainInfo};}, get urban(){return {...urbanInfo,detail:urbanLayer?.stats()};}, get natureLOD(){return natureLOD.stats();}, get forest(){return forestStats;}, get race() { return race; }, get MS() { return MS; }, get jobs(){return {...S.jobs};}, showJobs, startRace, TRACKS, acceptMission, gen, placePlayer, R, scene, cam, leaveGarage, openGarage, toggleMap, get mode() { return mode; }, target, get ITEMS() { return ITEMS; }, get GATES() { return GATES; }, blocked, groundAt, roadNear, H, WATER, showParents, showRaces, TRAFFIC, SHUTTLES, CROSS, W, LIGHTS, offense, startService, get MSd() { return MS && MS.d; } };
+    window.__tw = { S, drv, atmosphere, post, mobile:profile, mobileAA, get staticCull(){return staticCull?.stats();}, PLACES, get assets(){return assetLayer?.stats();}, get worldDetail(){return worldDetailLayer?.stats();}, get terrainStream(){return terrainStream?.stats();}, get livingWorld(){return livingWorld?.stats();}, get terrain(){return {...terrainInfo};}, get urban(){return {...urbanInfo,detail:urbanLayer?.stats()};}, get natureLOD(){return natureLOD.stats();}, get forest(){return forestStats;}, get race() { return race; }, get MS() { return MS; }, get jobs(){return {...S.jobs};}, showJobs, startRace, TRACKS, acceptMission, gen, placePlayer, R, scene, cam, leaveGarage, openGarage, toggleMap, get mode() { return mode; }, target, get ITEMS() { return ITEMS; }, get GATES() { return GATES; }, blocked, groundAt, roadNear, H, WATER, showParents, showRaces, TRAFFIC, SHUTTLES, CROSS, W, LIGHTS, offense, startService, get MSd() { return MS && MS.d; } };
     if(P1) window.__twPerf = { start:(seconds=60)=>!benchName&&P1.start('manual',Math.max(5,Math.min(1800,Number(seconds)||60))), stop:()=>P1.finish(), download:()=>P1.download(), get report(){return P1.report;}, get startup(){return {...P1.boot};} };
   } catch (e) { console.error(e); $('#loadMsg').textContent = 'Oh nein, da ist etwas schiefgegangen: ' + (e && e.message || e); }
 }

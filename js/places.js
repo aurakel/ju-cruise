@@ -1,6 +1,6 @@
 // Stadt und Ausflugsziele
 import * as THREE from 'three';
-import { TPL, GFX, rng, lerp, signAtlas, canvasTex, noise } from './util.js';
+import { TPL, GFX, rng, lerp, signAtlas, canvasTex, noise, nextFrame } from './util.js';
 import { BASE, clipPavedGround, rectNearRoad, road, ROADS, posAt, onOtherRoad, H, Hb, addBox, addCircle, addZone, addRamp, addPlatform, addFlat, roadNear, blocked, shoreZ, shoreDist, riverDist, RIVER, WATER, SUMMIT_H, collidersAt, surfaceAt, forestCover } from './world.js';
 import { DISTRICTS,districtStyle } from './greater-zurich.js';
 import { expanded } from './world.js';
@@ -819,17 +819,18 @@ function addForests() {
 }
 const NOGO = [[550, 870, -260, 250], [520, 790, -590, -340], [-780, -540, -320, -60], [-870, -450, 200, 380], [550, 780, 550, 780], [-560, -380, 470, 640], [-520, -420, 645, 695], [-30, 30, 750, 815], [-340, -160, -640, -570]];
 
-export function buildPlaces(builder, ctx) {
+export async function buildPlaces(builder, ctx, staged=false) {
   B = builder; const seeded = rng(7);
   R = Object.assign(() => seeded, { scene: ctx.scene, waterMat: ctx.waterMat, rampMat: ctx.rampMat });
   shopAtlas = signAtlas(SHOPS, 256, 64, 4); placeAtlas = signAtlas(PSIGNS, 512, 128, 3);
   for (const q of NOGO) reserve(...q);
-  hauptbahnhof(); altstadt(); werkstatt(); tanke(); feuerwehr(); schule(); seeufer(); doerfer();
+  hauptbahnhof(); altstadt(); werkstatt(); tanke(); feuerwehr(); schule(); seeufer(); doerfer(); if(staged)await nextFrame();
   berg(); hafen(); leuchtturm(); strandbar(); rennstrecke(); stuntpark(); bauernhof(); flugplatz(); camping(); freizeitpark(); zoo(); kieswerk(); schoggi(); stadion(); windpark();
-  suburbs(); cityPlaces();
+  if(staged)await nextFrame(); suburbs(); cityPlaces(); if(staged)await nextFrame();
   for (const r of ROADS) if (!r.id.startsWith('p11_') && (r.city || r.id === 'ring')) streetLife(r);
-  nature();
-  addForests();
+  if(staged)await nextFrame(); nature();
+  if(staged)await nextFrame(); addForests();
+  if(staged)await nextFrame();
   if(expanded) greaterZurichPlaces();
   return {};
 }

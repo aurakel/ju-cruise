@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import {profile} from './mobile-policy.js';
 import { WEATHER,weatherTarget,advanceWeather,featureFlags } from './atmosphere-policy.js';
 export const atmosphereFlags=featureFlags(location.search);
+if(profile.mobile){const p=new URLSearchParams(location.search);for(const k of ['ao','bloom','grade','env','clouds','water'])if(p.get(k)!=='on')atmosphereFlags[k]=false;}
 export const atmosphereUniforms={time:{value:0},cloud:{value:.12},rain:{value:0},wet:{value:0},wind:{value:.65},night:{value:0}};
 const U=atmosphereUniforms,F=atmosphereFlags;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));

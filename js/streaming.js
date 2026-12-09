@@ -22,3 +22,10 @@ export class TerrainStream{
  }
  stats(){return {cells:this.cells.length,active:this.active.size,cached:this.cache.size,built:this.built,evicted:this.evicted,pending:this.queue.length};}
 }
+// Remove distant static batches from traversal, using their real geometry bounds.
+// Geometry remains resident; this is not a disk-backed building streaming system.
+export class StaticCull{
+ constructor(scene,meshes){this.scene=scene;this.cells=meshes.map(mesh=>{mesh.geometry.computeBoundingBox();const {min,max}=mesh.geometry.boundingBox;return {mesh,b:{minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z},active:true};});this.x=Infinity;this.z=Infinity;this.range=0;}
+ update(x,z,range){if(this.range===range&&Math.hypot(x-this.x,z-this.z)<24)return;this.x=x;this.z=z;this.range=range;for(const c of this.cells){const d=rectDistance(x,z,c.b),wanted=d<=range+(c.active?80:0);if(wanted===c.active)continue;c.active=wanted;if(wanted)this.scene.add(c.mesh);else this.scene.remove(c.mesh);}}
+ stats(){return {total:this.cells.length,active:this.cells.filter(c=>c.active).length};}
+}

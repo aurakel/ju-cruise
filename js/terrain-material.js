@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TERRAIN_KEYS, TERRAIN_REPEAT } from './terrain-policy.js';
+import {profile,photoURL,useNormals} from './mobile-policy.js';
 export const terrainMode = new URLSearchParams(location.search).get('terrain')==='classic'?'classic':'photo';
-export const terrainNormals = new URLSearchParams(location.search).get('terrainNormals')!=='off';
+export const terrainNormals = useNormals(location.search,'terrainNormals');
 const names = ['Grass','Forest','Dirt','Sand','Rock'];
 export const terrainInfo = {mode:terrainMode,normalMaps:false,ready:false,files:0};
 function meanColor(image){
@@ -23,7 +24,7 @@ export function patchTerrainShader(shader, colors, normals, means, useNormals){
   const weight=['twWeightGrass()','vTwWeights.x','vTwWeights.y','vTwWeights.z','vTwWeights.w'];
   // Explicit gradients computed before divergent branches: valid mip selection in WebGL2.
   const setup=`vec2 twUV=vec2(vTwWorld.x,-vTwWorld.z); vec2 twDx=dFdx(twUV),twDy=dFdy(twUV); float twDist=length(vTwWorld-cameraPosition);\n`;
-  let color=setup+'float twFade=1.0-smoothstep(85.0,190.0,twDist); vec3 twAlbedo=vec3(0.0);\n';
+  let color=setup+`float twFade=1.0-smoothstep(${profile.mobile?'45.0,105.0':'85.0,190.0'},twDist); vec3 twAlbedo=vec3(0.0);\n`;
   names.forEach((n,i)=>{const s=TERRAIN_REPEAT[i].toFixed(1);color+=`{float w=${weight[i]}; vec3 c=twM${n}; if(twFade>0.001 && w>0.008){c=mix(c,textureGrad(twC${n},twUV/${s},twDx/${s},twDy/${s}).rgb,twFade);} twAlbedo+=c*w;}\n`;});
   color+=`float twMacro=0.93+0.07*sin(vTwWorld.x*0.049+sin(vTwWorld.z*0.027)*2.0)+0.045*sin(vTwWorld.z*0.093+vTwWorld.x*0.031); diffuseColor.rgb*=mix(twAlbedo*twMacro,vec3(0.89,0.93,0.98),vTwSnow);`;
   shader.fragmentShader=replace(shader.fragmentShader,'#include <map_fragment>',color);
@@ -37,14 +38,14 @@ export function patchTerrainShader(shader, colors, normals, means, useNormals){
 export async function makeTerrainMaterial(renderer){
   if(!renderer.capabilities.isWebGL2)throw Error('P4c benötigt WebGL2. Alternativ ?terrain=classic verwenden.');
   const loader=new THREE.TextureLoader(); const allocated=[];
-  async function load(key,kind){const t=await loader.loadAsync(`assets/terrain/${key}-${kind}.jpg`); allocated.push(t);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=kind==='color'?THREE.SRGBColorSpace:THREE.NoColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t;}
+  async function load(key,kind){const t=await loader.loadAsync(photoURL('terrain',key,kind)); allocated.push(t);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=kind==='color'?THREE.SRGBColorSpace:THREE.NoColorSpace;t.anisotropy=Math.min(profile.aniso,renderer.capabilities.getMaxAnisotropy());return t;}
   let colors,normals;
   try{ // allSettled ensures no late texture leaks on a partial failure
     const tasks=[...TERRAIN_KEYS.map(k=>load(k,'color')),...(terrainNormals?TERRAIN_KEYS.map(k=>load(k,'normal')):[])];
     const results=await Promise.allSettled(tasks);if(results.some(r=>r.status==='rejected'))throw Error('Assets fehlen oder sind nicht lesbar.');
     colors=results.slice(0,5).map(r=>r.value);normals=results.slice(5).map(r=>r.value);
     const means=colors.map(t=>meanColor(t.image));
-    const mat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.93,metalness:0,envMapIntensity:.35,normalMap:normals[0]??null,normalScale:new THREE.Vector2(.8,.8)});
+    const mat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.93,metalness:0,envMapIntensity:.35,normalMap:normals[0]??null,normalScale:new THREE.Vector2(profile.mobile?.42:.8,profile.mobile?.42:.8)});
     mat.onBeforeCompile=shader=>patchTerrainShader(shader,colors,normals,means,terrainNormals);
     mat.customProgramCacheKey=()=>`tw-p4c-terrain-${terrainNormals?'normal':'color'}`;
     Object.assign(terrainInfo,{ready:true,normalMaps:terrainNormals,files:allocated.length,resolutions:colors.map(t=>[t.image.width,t.image.height])});
