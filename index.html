@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Turbo-Werkstatt</title>
 <meta name="claude:search" content="Ein werbefreies 3D-Autospiel für Kinder im Browser. In der Werkstatt baut man Sportwagen um und schaltet mit gesammelten Sternen zehn Autos, Lacke, Felgen, Spoiler, Aufkleber, Neonlicht, Motoren, Nitro und Reifen frei. In einer grossen Welt mit Stadt, Hafen, Leuchtturm, Berg, Bauernhof, Flugplatz, Stunt-Park, Rennstrecke und Freizeitpark fährt man Aufträge mit kurzen Lesetexten, springt über Rampen und fährt Rennen. Steuerung per Touch-Tasten oder Tastatur.">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/2e770a04826a767ffd4953e9/style.css">
 <script type="importmap">{"imports":{"three":"./assets/vendor/three/build/three.module.min.js"}}</script>
+<meta name="tw-release" content="2e770a04826a767ffd4953e9">
 </head>
 <body>
 <div id="load"><div class="lbox"><h1>Turbo-<span>Werkstatt</span></h1><div id="loadBar"><i></i></div><p id="loadMsg">Der Motor startet …</p></div></div>
@@ -67,6 +68,74 @@
 <div id="fade"></div>
 <script nomodule>document.getElementById('loadMsg').textContent='Dieser Browser ist leider zu alt für das Spiel. Bitte aktualisiere Chrome.';</script>
 <script>window.addEventListener('error',function(e){var m=document.getElementById('loadMsg');if(m&&!document.getElementById('load').hidden)m.textContent=(e.target&&e.target.src)?'Das Spiel konnte nicht geladen werden. Bitte RUN_GAME.sh verwenden und den lokalen Three.js-Ordner prüfen.':'Fehler: '+(e.message||e);},true);</script>
-<script type="module" src="js/game.js"></script>
+<script>
+// P14a7: all requests are relative to this Pages site's directory.
+(() => {
+  'use strict';
+  const current = '2e770a04826a767ffd4953e9';
+  const base = new URL('./', location.href);
+  const manifest = new URL('release.json', base);
+  const valid = value => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
+  window.__twRelease = current;
+  let checking = false, update = null, started = false, redirecting = false;
+  function reload(revision) {
+    const url = new URL(location.href);
+    url.searchParams.set('_twv', revision);
+    location.replace(url.href);
+  }
+  function offer(revision) {
+    update = revision;
+    if (document.getElementById('tw-update')) return;
+    const button = document.createElement('button');
+    button.id = 'tw-update';
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = 'Neue Version – neu laden';
+    button.setAttribute('style', 'position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:10000;max-width:90vw;background:#235b8e;color:white;padding:10px 16px;box-shadow:0 2px 10px #0006');
+    button.addEventListener('click', () => reload(update));
+    document.body.appendChild(button);
+  }
+  function start() {
+    if (started) return;
+    started = true;
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = new URL('js/' + current + '/game.js', base).href;
+    document.body.appendChild(script);
+  }
+  async function check(initial = false) {
+    if (checking) return;
+    checking = true;
+    const controller = new AbortController();
+    const abort = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(manifest.href, {cache:'no-store', signal:controller.signal});
+      if (!res.ok) return;
+      const data = await res.json();
+      const revision = data.revision;
+      if (!valid(revision) || revision === current) return;
+      // Never reload a running game automatically. Also avoid a redirect loop
+      // if a CDN edge temporarily serves old HTML for the new URL.
+      if (initial && !started && new URL(location.href).searchParams.get('_twv') !== revision) {
+        clearTimeout(deadline);
+        redirecting = true;
+        reload(revision);
+      } else offer(revision);
+    } catch (_) { /* offline / unavailable manifest: use the embedded release */ }
+    finally { clearTimeout(abort); checking = false; }
+  }
+  const deadline = setTimeout(start, 1500);
+  check(true).then(() => {
+    clearTimeout(deadline);
+    // A navigation is asynchronous; do not start the outdated game on redirect.
+    if (!redirecting) start();
+  });
+  // A fresh foreground visit checks even when the browser restores a cached tab.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  window.addEventListener('pageshow', event => { if (event.persisted) check(); });
+  setInterval(() => { if (!document.hidden) check(); }, 120000);
+})();
+
+</script>
 </body>
 </html>
