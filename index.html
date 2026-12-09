@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Turbo-Werkstatt</title>
+<meta name="claude:search" content="Ein werbefreies 3D-Autospiel für Kinder im Browser. In der Werkstatt baut man Sportwagen um und schaltet mit gesammelten Sternen zehn Autos, Lacke, Felgen, Spoiler, Aufkleber, Neonlicht, Motoren, Nitro und Reifen frei. In einer grossen Welt mit Stadt, Hafen, Leuchtturm, Berg, Bauernhof, Flugplatz, Stunt-Park, Rennstrecke und Freizeitpark fährt man Aufträge mit kurzen Lesetexten, springt über Rampen und fährt Rennen. Steuerung per Touch-Tasten oder Tastatur.">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three": "./assets/vendor/three/build/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="load"><div class="lbox"><h1>Turbo-<span>Werkstatt</span></h1><div id="loadBar"><i></i></div><p id="loadMsg">Der Motor startet …</p></div></div>
+<canvas id="c"></canvas>
+
+<div id="garage" hidden>
+ <div class="gtop"><div class="brand">Turbo-<span>Werkstatt</span></div><div class="pill"><span class="st">★</span> <b id="gStars">0</b></div><button class="btn small ghost" id="bParents">Eltern</button></div>
+ <div id="fact"><b>Wusstest du?</b><span id="factTxt"></span></div>
+ <div class="panel">
+  <div class="carhead"><div style="flex:1"><label for="carName">So heisst dein Auto</label><input id="carName" maxlength="12" autocomplete="off"></div><span id="model"></span></div>
+  <div class="stats" id="stats"></div>
+  <div class="tabs" id="tabs"></div>
+  <div class="items" id="items"></div>
+  <div class="buy" id="buy"></div>
+  <div class="go-row"><button class="btn go" id="bDrive">Losfahren</button><button class="btn race" id="bRace">Rennen</button><button class="btn" id="bGarageJobs">Berufe</button></div>
+ </div>
+</div>
+
+<div id="flash"></div>
+<div id="hud" hidden>
+ <div class="top">
+  <div class="pills"><div class="pill"><span class="st">★</span> <b id="hStars">0</b></div><button class="pill fines" id="hFines" hidden aria-label="Strafpunkte"><span class="fi">!</span> <b id="hFinesN">0</b></button></div>
+  <div id="goal"></div>
+  <div class="hb"><button class="btn ic" id="bTime" aria-label="Tag oder Nacht"></button><button class="btn ic" id="bWeather" aria-label="Wetter wechseln" title="Wetter wechseln">☁</button><button class="btn" id="bMap">Karte</button><button class="btn" id="bMission">Auftrag</button><button class="btn" id="bJobs">Berufe</button><button class="btn" id="bSound">Ton</button><button class="btn" id="bGarage">Werkstatt</button></div>
+ </div>
+ <canvas id="mini" width="150" height="150"></canvas>
+ <button class="btn" id="bEquipment" hidden></button>
+ <button class="btn go" id="bWork" hidden>Arbeiten (F)</button>
+ <div id="raceInfo"></div>
+ <div id="count"></div>
+ <div id="speed"><b>0</b>km/h<div id="driveInfo" hidden></div><div id="nitroBar" hidden><i></i></div></div>
+ <div id="touch">
+  <div class="tgrp l">
+   <button class="tb" id="tL" aria-label="Links"><svg viewBox="0 0 40 40"><path d="M27 6 9 20l18 14z" fill="#1d2340"/></svg></button>
+   <button class="tb" id="tR" aria-label="Rechts"><svg viewBox="0 0 40 40"><path d="M13 6l18 14-18 14z" fill="#1d2340"/></svg></button>
+  </div>
+  <div class="tgrp r">
+   <div class="tcol"><button class="tb" id="tHorn">Hupe</button><button class="tb" id="tNitro" hidden>Nitro</button></div>
+   <button class="tb" id="tBrake">Bremse</button>
+   <button class="tb" id="tGas">Gas</button>
+  </div>
+ </div>
+</div>
+
+<div id="map" hidden>
+ <div class="mapbox">
+  <div class="maphead"><b>Karte</b><span id="mapNote"></span></div>
+  <div class="maptools"><button class="btn small" id="mapMinus">−</button><button class="btn small" id="mapPlus">+</button><button class="btn small" id="mapCenter">Mein Standort</button><span id="mapDistance"></span></div>
+  <canvas id="mapC"></canvas>
+  <div id="mapPlaces"></div>
+  <div class="maprow"><button class="btn ghost" id="mapRescue">Zurück auf die Strasse</button><button class="btn ghost" id="mapHome">Zur Werkstatt</button><button class="btn go" id="mapClose">Weiterfahren</button></div>
+ </div>
+</div>
+
+<div id="sheet" hidden><div class="sbox"><h2 id="shTitle"></h2><div id="shBody"></div><button class="btn go" id="shClose">Schliessen</button></div></div>
+<div id="dlg" hidden><div class="card"><div class="face" id="dFace"></div><div><div id="dWho"></div><p id="dTxt"></p><div id="dBtns"></div></div></div></div>
+<div id="toast"></div>
+<div id="fade"></div>
+<script nomodule>document.getElementById('loadMsg').textContent='Dieser Browser ist leider zu alt für das Spiel. Bitte aktualisiere Chrome.';</script>
+<script>window.addEventListener('error',function(e){var m=document.getElementById('loadMsg');if(m&&!document.getElementById('load').hidden)m.textContent=(e.target&&e.target.src)?'Das Spiel konnte nicht geladen werden. Bitte RUN_GAME.sh verwenden und den lokalen Three.js-Ordner prüfen.':'Fehler: '+(e.message||e);},true);</script>
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

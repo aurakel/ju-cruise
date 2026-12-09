@@ -1,0 +1,12 @@
+{
+  "source": "Powered by Poly Haven (https://polyhaven.com/)",
+  "license": "CC0 1.0",
+  "resolution": "2k",
+  "materials": {
+    "grass": "leafy_grass",
+    "forest": "forrest_ground_01",
+    "dirt": "gravel_ground_01",
+    "sand": "sand_03",
+    "rock": "rock_ground_02"
+  }
+}
