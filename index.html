@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Turbo-Werkstatt</title>
 <meta name="claude:search" content="Ein werbefreies 3D-Autospiel für Kinder im Browser. In der Werkstatt baut man Sportwagen um und schaltet mit gesammelten Sternen zehn Autos, Lacke, Felgen, Spoiler, Aufkleber, Neonlicht, Motoren, Nitro und Reifen frei. In einer grossen Welt mit Stadt, Hafen, Leuchtturm, Berg, Bauernhof, Flugplatz, Stunt-Park, Rennstrecke und Freizeitpark fährt man Aufträge mit kurzen Lesetexten, springt über Rampen und fährt Rennen. Steuerung per Touch-Tasten oder Tastatur.">
-<link rel="stylesheet" href="css/2e770a04826a767ffd4953e9/style.css">
+<link rel="stylesheet" href="css/212e4cbddcf75a12e6fdfdaa/style.css">
 <script type="importmap">{"imports":{"three":"./assets/vendor/three/build/three.module.min.js"}}</script>
-<meta name="tw-release" content="2e770a04826a767ffd4953e9">
+<meta name="tw-release" content="212e4cbddcf75a12e6fdfdaa">
 </head>
 <body>
 <div id="load"><div class="lbox"><h1>Turbo-<span>Werkstatt</span></h1><div id="loadBar"><i></i></div><p id="loadMsg">Der Motor startet …</p></div></div>
@@ -22,6 +22,7 @@
   <div class="tabs" id="tabs"></div>
   <div class="items" id="items"></div>
   <div class="buy" id="buy"></div>
+  <div id="garageExtras" hidden></div>
   <div class="go-row"><button class="btn go" id="bDrive">Losfahren</button><button class="btn race" id="bRace">Rennen</button><button class="btn" id="bGarageJobs">Berufe</button></div>
  </div>
 </div>
@@ -72,7 +73,7 @@
 // P14a7: all requests are relative to this Pages site's directory.
 (() => {
   'use strict';
-  const current = '2e770a04826a767ffd4953e9';
+  const current = '212e4cbddcf75a12e6fdfdaa';
   const base = new URL('./', location.href);
   const manifest = new URL('release.json', base);
   const valid = value => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value);
